@@ -490,7 +490,7 @@
     renderMonthlyChart(months, salesData, purchaseData, profitData);
   }
 
-  // ★ 사업 상세 모달 열기 (과제별 개별 시트 연동)
+  // ★ 사업 상세 모달 열기
   function openDetailModal(categoryKey, index) {
     const row = categoryStore[categoryKey][index];
     if (!row) return;
@@ -502,7 +502,7 @@
     document.getElementById('detailModal').classList.add('active');
   }
 
-  // ★ 개별 과제 시트 기반 모달 내용 렌더링 함수
+  // ★ 명시된 시트 이름과 데이터를 유연하게 매칭하여 표시하는 핵심 함수
   function renderModalContent(projectName, row, categoryKey) {
     const modalTableHead = document.getElementById('modalTableHead');
     const detailTableBody = document.getElementById('detailTableBody');
@@ -511,86 +511,81 @@
     const chartLabels = [];
     const chartData = [];
 
-    // 과제별 전용 시트가 존재하는지 확인
-    const projectSheetData = globalDataStore[projectName];
+    // 개별 시트 이름 키 매칭 (완전 일치 또는 포함 여부 확인)
+    let matchedSheetKey = Object.keys(globalDataStore).find(key => {
+      const k = key.trim();
+      const p = projectName.trim();
+      return k === p || p.includes(k) || k.includes(p);
+    });
+
+    const projectSheetData = matchedSheetKey ? globalDataStore[matchedSheetKey] : null;
 
     if (categoryKey === '국책과제' && projectSheetData && projectSheetData.length > 0) {
-      document.getElementById('chartTitle').innerText = "비목별 예산 비중";
-      document.getElementById('tableTitle').innerText = "비목별 세부 집행 현황 (원)";
+      document.getElementById('chartTitle').innerText = "항목별 비중";
+      document.getElementById('tableTitle').innerText = "시트 상세 데이터 현황";
 
-      modalTableHead.innerHTML = `
-        <th>비목 항목</th>
-        <th class="number">예산 (원)</th>
-        <th class="number">집행액 (원)</th>
-        <th class="number">잔액 (원)</th>
-        <th class="number">집행률 (%)</th>
-        <th class="number">비중 (%)</th>
-      `;
-
-      let sumBudget = 0;
-      let sumExecuted = 0;
-
-      // 시트 열(Header) 자동 감지 지원 (비목/항목/비목명 등)
-      projectSheetData.forEach(item => {
-        const itemName = item['비목'] || item['항목'] || item['비목명'] || item['비목항목'] || '-';
-        const budget = parseNum(item['예산']);
-        const executed = parseNum(item['집행액']);
-
-        sumBudget += budget;
-        sumExecuted += executed;
+      // 시트에 존재하는 모든 열(Header) 동적 추출
+      const allHeaders = Object.keys(projectSheetData[0] || {});
+      
+      let headHtml = '';
+      allHeaders.forEach(header => {
+        const isNumHeader = header.includes('금액') || header.includes('예산') || header.includes('집행') || header.includes('잔액') || header.includes('매출') || header.includes('매입');
+        headHtml += `<th class="${isNumHeader ? 'number' : ''}">${header}</th>`;
       });
+      modalTableHead.innerHTML = headHtml;
 
-      const totalBalance = sumBudget - sumExecuted;
-      const totalRate = sumBudget > 0 ? ((sumExecuted / sumBudget) * 100).toFixed(1) : '0.0';
+      let totalVal = 0;
 
-      // 모달 우측 요약 박스
-      document.getElementById('modalSummaryBox').innerHTML = `
-        <div><b>사업명:</b> <span>${projectName}</span></div>
-        <div><b>총 예산:</b> <span style="color:#2563eb; font-weight:bold;">${sumBudget.toLocaleString()}</span> 원</div>
-        <div><b>총 집행액:</b> <span style="color:#dc2626; font-weight:bold;">${sumExecuted.toLocaleString()}</span> 원</div>
-        <div><b>총 잔액:</b> <span style="color:#16a34a; font-weight:bold;">${totalBalance.toLocaleString()}</span> 원</div>
-        <div><b>총 집행률:</b> <span>${totalRate}%</span></div>
-      `;
-
-      // 각 비목별 행 생성
-      projectSheetData.forEach(item => {
-        const itemName = item['비목'] || item['항목'] || item['비목명'] || item['비목항목'] || '-';
-        const budget = parseNum(item['예산']);
-        const executed = parseNum(item['집행액']);
-        const balance = budget - executed;
-        const rate = budget > 0 ? ((executed / budget) * 100).toFixed(1) : '0.0';
-        const ratio = sumBudget > 0 ? ((budget / sumBudget) * 100).toFixed(1) : '0.0';
-
-        chartLabels.push(itemName);
-        chartData.push(budget);
-
+      // 시트 데이터 행 생성
+      projectSheetData.forEach((itemRow, idx) => {
         const tr = document.createElement('tr');
-        tr.innerHTML = `
-          <td><b>${itemName}</b></td>
-          <td class="number">${budget.toLocaleString()}</td>
-          <td class="number">${executed.toLocaleString()}</td>
-          <td class="number" style="color:${balance < 0 ? '#dc2626' : '#16a34a'};">${balance.toLocaleString()}</td>
-          <td class="number">${rate}%</td>
-          <td class="number">${ratio}%</td>
-        `;
+        let rowHtml = '';
+        let rowLabel = '';
+        let rowAmount = 0;
+
+        allHeaders.forEach((header, cellIdx) => {
+          const val = itemRow[header];
+          const isNum = typeof val === 'number' || (typeof val === 'string' && !isNaN(parseNum(val)) && (header.includes('금액') || header.includes('예산') || header.includes('집행') || header.includes('잔액') || header.includes('매출') || header.includes('매입')));
+
+          if (cellIdx === 0) rowLabel = String(val || `항목 ${idx + 1}`);
+
+          if (isNum) {
+            const numVal = parseNum(val);
+            if (cellIdx === 1 || header.includes('예산') || header.includes('금액')) {
+              rowAmount = numVal;
+              totalVal += numVal;
+            }
+            rowHtml += `<td class="number">${numVal.toLocaleString()}</td>`;
+          } else {
+            rowHtml += `<td><b>${val !== undefined && val !== null ? val : '-'}</b></td>`;
+          }
+        });
+
+        if (rowLabel && rowAmount > 0) {
+          chartLabels.push(rowLabel);
+          chartData.push(rowAmount);
+        }
+
+        tr.innerHTML = rowHtml;
         detailTableBody.appendChild(tr);
       });
 
-      // 합계 행 추가
-      const totalTr = document.createElement('tr');
-      totalTr.className = 'total-row';
-      totalTr.innerHTML = `
-        <td><b>비목 합계</b></td>
-        <td class="number">${sumBudget.toLocaleString()}</td>
-        <td class="number">${sumExecuted.toLocaleString()}</td>
-        <td class="number">${totalBalance.toLocaleString()}</td>
-        <td class="number">${totalRate}%</td>
-        <td class="number">100.0%</td>
+      const totalBudget = parseNum(row['예산']);
+      const totalExecuted = parseNum(row['집행액']);
+      const totalBalance = totalBudget - totalExecuted;
+      const totalRate = totalBudget > 0 ? ((totalExecuted / totalBudget) * 100).toFixed(1) : '0.0';
+
+      document.getElementById('modalSummaryBox').innerHTML = `
+        <div><b>사업명:</b> <span>${projectName}</span></div>
+        <div><b>연동 시트:</b> <span style="color:#2563eb; font-weight:bold;">${matchedSheetKey}</span></div>
+        <div><b>총 예산:</b> <span>${totalBudget.toLocaleString()}</span> 원</div>
+        <div><b>총 집행액:</b> <span>${totalExecuted.toLocaleString()}</span> 원</div>
+        <div><b>총 잔액:</b> <span>${totalBalance.toLocaleString()}</span> 원</div>
+        <div><b>집행률:</b> <span>${totalRate}%</span></div>
       `;
-      detailTableBody.appendChild(totalTr);
 
     } else {
-      // 용역 과제이거나 개별 시트가 없을 경우의 기본 테이블 렌더링
+      // 대금 구조 표시
       const totalBudget = parseNum(row['예산']);
       const totalExecuted = parseNum(row['집행액']);
       const totalBalance = totalBudget - totalExecuted;
@@ -598,6 +593,7 @@
 
       document.getElementById('modalSummaryBox').innerHTML = `
         <div><b>분류:</b> <span>${categoryKey}</span></div>
+        <div><b>사업명:</b> <span>${projectName}</span></div>
         <div><b>총 예산:</b> <span>${totalBudget.toLocaleString()}</span> 원</div>
         <div><b>총 집행액:</b> <span>${totalExecuted.toLocaleString()}</span> 원</div>
         <div><b>총 잔액:</b> <span>${totalBalance.toLocaleString()}</span> 원</div>
